@@ -41,17 +41,20 @@ import {
 
 const BASE_URL = TOOMICS_BASE;
 const LANG = TOOMICS_LANG;
+const HOME_URL = `${BASE_URL}/${LANG}`;
 
-async function browserCheck(url: string): Promise<CloudflareError> {
+async function browserCheck(): Promise<CloudflareError> {
   return new CloudflareError(
     {
-      url,
+      url: HOME_URL,
       method: "GET",
       headers: {
+        referer: `${BASE_URL}/`,
+        origin: BASE_URL,
         "user-agent": await Application.getDefaultUserAgent(),
       },
     },
-    "Toomics needs a browser check. Tap the request, finish the page, then come back.",
+    "Finish the check on global.toomics.com/en, then tap Done.",
   );
 }
 
@@ -78,7 +81,7 @@ class ToomicsInterceptor extends PaperbackInterceptor {
     response: Response,
     data: ArrayBuffer,
   ): Promise<ArrayBuffer> {
-    if (isCloudflareChallenge(response, data)) throw await browserCheck(request.url);
+    if (isCloudflareChallenge(response, data)) throw await browserCheck();
     return data;
   }
 }
@@ -129,10 +132,14 @@ export class ToomicsExtension implements ToomicsImplementation {
     _metadata: Metadata | undefined,
   ): Promise<PagedResults<DiscoverSectionItem>> {
     const path = section.id === "latest" ? "new_comics" : "ranking";
-    const pageUrl = `${BASE_URL}/${LANG}/webtoon/${path}`;
-    const html = await this.fetchHtml(pageUrl);
-    const parsedItems = parseListHtml(html);
-    if (parsedItems.length === 0) throw await browserCheck(pageUrl);
+    const pageUrl = `${HOME_URL}/webtoon/${path}`;
+    let html = await this.fetchHtml(pageUrl);
+    let parsedItems = parseListHtml(html);
+    if (parsedItems.length === 0) {
+      html = await this.fetchHtml(HOME_URL);
+      parsedItems = parseListHtml(html);
+    }
+    if (parsedItems.length === 0) throw await browserCheck();
     const itemType = section.id === "latest" ? "simpleCarouselItem" : "featuredCarouselItem";
     const items: DiscoverSectionItem[] = parsedItems.map((it) => ({
       type: itemType,
