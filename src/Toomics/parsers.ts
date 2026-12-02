@@ -246,14 +246,11 @@ function parseList($: CheerioAPI): ToomicsTitle[] {
     });
 
     if (items.length === 0) {
-      $("a[href*='/webtoon/episode/toon/']").each((_, element) => {
+      $("a[href*='/webtoon/episode/toon/'], a[class*='toon']").each((_, element) => {
         const el = $(element);
-        const img = el.find("img").first();
-        if (img.length === 0) return;
-        const title =
-          ownText(el.find("h4").first()) ||
-          (img.attr("alt") || "").trim() ||
-          ownText(el);
+        const card = el.closest("li").length > 0 ? el.closest("li") : el;
+        const img = el.find("img").first().length > 0 ? el.find("img").first() : card.find("img").first();
+        const title = cardTitle(el, card, img);
         if (!title) return;
         const mangaId = listingPath(el.attr("href") || "");
         if (!mangaId || seen.has(mangaId) || !mangaId.includes("/toon/")) return;
@@ -261,7 +258,9 @@ function parseList($: CheerioAPI): ToomicsTitle[] {
         items.push({
           mangaId,
           title,
-          imageUrl: absoluteUrl(img.attr("data-original") || img.attr("src") || ""),
+          imageUrl: absoluteUrl(
+            img.attr("data-original") || img.attr("data-src") || img.attr("src") || "",
+          ),
         });
       });
     }
@@ -303,6 +302,24 @@ function hrefFromOnclick(onclick: string): string {
   if (single) return single[1];
   const double = onclick.match(/href="([^"]+)"/);
   return double?.[1] ?? "";
+}
+
+function cardTitle(
+  el: Cheerio<AnyNode>,
+  card: Cheerio<AnyNode>,
+  img: Cheerio<AnyNode>,
+): string {
+  const candidates = [
+    ownText(el.find("h4[class$='title'], h4.title, strong.toon-dcard__title").first()),
+    ownText(card.find("h4[class$='title'], h4.title, strong.toon-dcard__title, span.toon__subtitle").first()),
+    ownText(el.find("h4, strong").first()),
+    (img.attr("alt") || "").trim(),
+  ];
+  for (const candidate of candidates) {
+    if (!candidate || candidate.toLowerCase() === "read more") continue;
+    return candidate;
+  }
+  return "";
 }
 
 function ownText(el: Cheerio<AnyNode>): string {

@@ -30,6 +30,7 @@ import { isCloudflareChallenge, parseJsonOrCloudflare } from "../common/cloudfla
 import {
   TOOMICS_BASE,
   TOOMICS_LANG,
+  TOOMICS_USER_AGENT,
   absoluteUrl,
   parseEnglishDate,
   parseListHtml,
@@ -51,7 +52,7 @@ async function browserCheck(): Promise<CloudflareError> {
       headers: {
         referer: `${BASE_URL}/`,
         origin: BASE_URL,
-        "user-agent": await Application.getDefaultUserAgent(),
+        "user-agent": TOOMICS_USER_AGENT,
       },
     },
     "Finish the check on global.toomics.com/en, then tap Done.",
@@ -67,7 +68,7 @@ class ToomicsInterceptor extends PaperbackInterceptor {
       ...request.headers,
       referer: imageRequest ? this.imageReferer : `${BASE_URL}/${LANG}/`,
       origin: BASE_URL,
-      "user-agent": await Application.getDefaultUserAgent(),
+      "user-agent": TOOMICS_USER_AGENT,
       accept: imageRequest
         ? "image/avif,image/webp,image/apng,image/*,*/*;q=0.8"
         : "text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8",
