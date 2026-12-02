@@ -1,5 +1,5 @@
 {
-  "buildTime": "2026-12-02T08:12:14.772Z",
+  "buildTime": "2026-12-02T08:28:28.361Z",
   "builtWith": {
     "toolchain": "1.0.0-alpha.92",
     "types": "1.0.0-alpha.92"
@@ -12,7 +12,7 @@
     {
       "name": "Toomics",
       "description": "English catalog from global.toomics.com.",
-      "version": "1.0.7",
+      "version": "1.0.8",
       "icon": "icon.png",
       "language": "en",
       "contentRating": "ADULT",

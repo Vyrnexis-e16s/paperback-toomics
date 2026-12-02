@@ -65,9 +65,14 @@ export function searchHtmlFromPayload(data: unknown): string {
 }
 
 export function parseListHtml(html: string): ToomicsTitle[] {
-  const fromDom = parseList(cheerio.load(html));
-  if (fromDom.length > 0) return fromDom;
-  return parseListRaw(html);
+  return parseCatalogHtml(html);
+}
+
+/** Read a homepage section such as `top_ranking` or `weekly`, then any other list. */
+export function parseCatalogHtml(html: string, section?: string): ToomicsTitle[] {
+  const clicked = parseClickToon(html, section);
+  if (section && clicked.length > 0) return clicked;
+  return mergeTitles(clicked, parseList(cheerio.load(html)), parseListRaw(html));
 }
 
 export function parseSearchHtml(html: string): ToomicsTitle[] {
@@ -308,6 +313,46 @@ function hrefFromOnclick(onclick: string): string {
 
 const SKIP_TITLES = new Set(["read more", "end", "up", "new", "all", "complete", "yes", "no"]);
 
+const CLICK_TOON =
+  /SectionClick\.clickToon\(\s*'([^']*\/webtoon\/episode\/toon\/\d+[^']*)'\s*,\s*'(\d+)'\s*,\s*'([^']*)'\s*\)/g;
+
+function parseClickToon(html: string, section?: string): ToomicsTitle[] {
+  const items: ToomicsTitle[] = [];
+  const seen = new Set<string>();
+  for (const match of html.matchAll(CLICK_TOON)) {
+    if (section && match[3] !== section) continue;
+    const mangaId = listingPath(match[1] ?? "");
+    if (!mangaId || seen.has(mangaId) || !mangaId.includes("/toon/")) continue;
+    const at = match.index ?? 0;
+    const end = html.indexOf("</a>", at);
+    const window = html.slice(at, end > at ? Math.min(end, at + 12000) : at + 8000);
+    const titled = window.match(/line-clamp-2[^>]*>([\s\S]*?)<\/p>/i);
+    const title = cleanTitle((titled?.[1] ?? "").replace(/<[^>]+>/g, " ")) || titleFromWindow(window);
+    if (!title) continue;
+    seen.add(mangaId);
+    const image = window.match(/<img[^>]*\ssrc=["']([^"']+\.(?:jpe?g|png|webp)[^"']*)["']/i);
+    items.push({
+      mangaId,
+      title,
+      imageUrl: absoluteUrl(image?.[1] ?? ""),
+    });
+  }
+  return items;
+}
+
+function mergeTitles(...groups: ToomicsTitle[][]): ToomicsTitle[] {
+  const items: ToomicsTitle[] = [];
+  const seen = new Set<string>();
+  for (const group of groups) {
+    for (const item of group) {
+      if (!item.mangaId || seen.has(item.mangaId)) continue;
+      seen.add(item.mangaId);
+      items.push(item);
+    }
+  }
+  return items;
+}
+
 function parseListRaw(html: string): ToomicsTitle[] {
   const items: ToomicsTitle[] = [];
   const seen = new Set<string>();
@@ -350,7 +395,8 @@ function titleFromWindow(window: string): string {
 }
 
 function cleanTitle(value: string): string {
-  const text = value.replace(/&amp;/g, "&").replace(/&#039;/g, "'").replace(/\s+/g, " ").trim();
+  let text = value.replace(/&amp;/g, "&").replace(/&#039;/g, "'").replace(/\s+/g, " ").trim();
+  text = text.replace(/^(?:up|new)\s+(?=\S)/i, "");
   if (text.length < 2 || SKIP_TITLES.has(text.toLowerCase())) return "";
   return text;
 }

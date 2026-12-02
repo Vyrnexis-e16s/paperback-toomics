@@ -5,7 +5,7 @@ import { ContentRating, ExtensionInfo, SourceIntents } from "@paperback/types";
 export default {
   name: "Toomics",
   description: "English catalog from global.toomics.com.",
-  version: "1.0.7",
+  version: "1.0.8",
   icon: "icon.png",
   language: "en",
   contentRating: ContentRating.ADULT,

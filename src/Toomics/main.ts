@@ -31,8 +31,8 @@ import {
   TOOMICS_BASE,
   TOOMICS_LANG,
   absoluteUrl,
+  parseCatalogHtml,
   parseEnglishDate,
-  parseListHtml,
   parsePageHtml,
   parseSearchHtml,
   parseSeriesHtml,
@@ -56,7 +56,7 @@ async function browserCheck(): Promise<CloudflareError> {
         "user-agent": await Application.getDefaultUserAgent(),
       },
     },
-    "Open global.toomics.com/en, tap Yes if it asks, then tap Done.",
+    "Close the ad on global.toomics.com/en, then tap Done.",
   );
 }
 
@@ -139,8 +139,7 @@ export class ToomicsExtension implements ToomicsImplementation {
     section: DiscoverSection,
     _metadata: Metadata | undefined,
   ): Promise<PagedResults<DiscoverSectionItem>> {
-    const path = section.id === "latest" ? "new_comics" : "ranking";
-    const parsedItems = await this.loadCatalog(`${HOME_URL}/webtoon/${path}`);
+    const parsedItems = await this.loadCatalog(section.id);
     const itemType = section.id === "latest" ? "simpleCarouselItem" : "featuredCarouselItem";
     const items: DiscoverSectionItem[] = parsedItems.map((it) => ({
       type: itemType,
@@ -272,50 +271,38 @@ export class ToomicsExtension implements ToomicsImplementation {
     const kept = new Date(Date.now() + 1000 * 60 * 60 * 24 * 30);
     for (const cookie of cookies) {
       if (!cookie?.name) continue;
-      if (cookie.expires && cookie.expires.getTime() <= Date.now()) continue;
-      this.cookieStorageInterceptor.setCookie({
-        name: cookie.name,
-        value: cookie.value ?? "",
-        domain: cookie.domain || "global.toomics.com",
-        path: cookie.path || "/",
-        expires: cookie.expires ?? kept,
-      });
+      this.rememberCookie(cookie, kept);
+      if ((cookie.domain || "").replace(/^\./, "") !== "toomics.com") {
+        this.rememberCookie({ ...cookie, domain: ".toomics.com" }, kept);
+      }
     }
     this.adultReady = false;
   }
 
-  private async loadCatalog(url: string) {
-    let html = await this.fetchHtml(url);
-    let items = parseListHtml(html);
+  private rememberCookie(cookie: Cookie, kept: Date): void {
+    this.cookieStorageInterceptor.setCookie({
+      name: cookie.name,
+      value: cookie.value ?? "",
+      domain: cookie.domain || ".toomics.com",
+      path: cookie.path || "/",
+      expires: cookie.expires && cookie.expires.getTime() > Date.now() ? cookie.expires : kept,
+    });
+  }
 
-    if (items.length === 0 || this.isAgeWall(html)) {
-      const confirmed = await this.fetchHtml(DISPLAY_URL);
-      const confirmedItems = parseListHtml(confirmed);
-      if (confirmedItems.length > 0) {
-        html = confirmed;
-        items = confirmedItems;
-      } else if (this.isAgeWall(confirmed)) {
-        html = confirmed;
-        items = [];
+  private async loadCatalog(sectionId: string) {
+    const home = await this.fetchHtml(HOME_URL);
+    const sectionKey = sectionId === "latest" ? "weekly" : "top_ranking";
+    let items = parseCatalogHtml(home, sectionKey);
+    if (items.length === 0) {
+      const path = sectionId === "latest" ? "new_comics" : "ranking";
+      const page = await this.fetchHtml(`${HOME_URL}/webtoon/${path}`);
+      items = parseCatalogHtml(page);
+      if (items.length === 0 && (isCloudflareHtml(home) || isCloudflareHtml(page) || this.isAgeWall(home))) {
+        throw await browserCheck();
       }
     }
-
-    if (items.length === 0 && !this.isAgeWall(html) && url !== HOME_URL) {
-      html = await this.fetchHtml(HOME_URL);
-      items = parseListHtml(html);
-    }
-
-    if (items.length === 0 && this.isAgeWall(html)) {
-      throw await browserCheck();
-    }
-
-    if (items.length === 0) {
-      items = await this.titlesFromSearch("a");
-    }
-
-    if (items.length === 0 || isCloudflareHtml(html)) {
-      throw await browserCheck();
-    }
+    if (items.length === 0) items = parseCatalogHtml(home);
+    if (items.length === 0) throw await browserCheck();
     return items;
   }
 
