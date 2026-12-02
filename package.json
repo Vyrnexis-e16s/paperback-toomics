@@ -1,0 +1,23 @@
+{
+  "name": "paperback-toomics",
+  "repositoryName": "Toomics",
+  "repositoryDescription": "Paperback source for free chapters on global.toomics.com.",
+  "description": "Paperback source for free chapters on global.toomics.com.",
+  "private": true,
+  "type": "module",
+  "license": "GPL-3.0-or-later",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "tsc": "tsc",
+    "bundle": "paperback-cli bundle",
+    "serve": "paperback-cli serve"
+  },
+  "devDependencies": {
+    "@paperback/toolchain": "1.0.0-alpha.92",
+    "@paperback/types": "1.0.0-alpha.92",
+    "cheerio": "^1.2.0",
+    "typescript": "^5.9.3"
+  }
+}

@@ -1,0 +1,295 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+
+import {
+  BasicRateLimiter,
+  Chapter,
+  ChapterDetails,
+  ChapterProviding,
+  CloudflareBypassRequestProviding,
+  ContentRating,
+  Cookie,
+  CookieStorageInterceptor,
+  DiscoverSection,
+  DiscoverSectionItem,
+  DiscoverSectionProviding,
+  DiscoverSectionType,
+  Extension,
+  MangaProviding,
+  Metadata,
+  PagedResults,
+  PaperbackInterceptor,
+  Request,
+  Response,
+  SearchQuery,
+  SearchResultItem,
+  SearchResultsProviding,
+  SourceManga,
+} from "@paperback/types";
+import { parseJsonOrCloudflare, throwIfCloudflare } from "../common/cloudflare";
+import {
+  TOOMICS_BASE,
+  TOOMICS_LANG,
+  TOOMICS_USER_AGENT,
+  absoluteUrl,
+  parseEnglishDate,
+  parseListHtml,
+  parsePageHtml,
+  parseSearchHtml,
+  parseSeriesHtml,
+  searchHtmlFromPayload,
+} from "./parsers";
+
+const BASE_URL = TOOMICS_BASE;
+const LANG = TOOMICS_LANG;
+
+class ToomicsInterceptor extends PaperbackInterceptor {
+  imageReferer = `${BASE_URL}/${LANG}/`;
+
+  override async interceptRequest(request: Request): Promise<Request> {
+    const imageRequest = /\.(?:jpe?g|png|webp|gif|avif)(?:$|\?)/i.test(request.url);
+    request.headers = {
+      ...request.headers,
+      referer: imageRequest ? this.imageReferer : `${BASE_URL}/${LANG}/`,
+      origin: BASE_URL,
+      "user-agent": TOOMICS_USER_AGENT,
+      accept: imageRequest
+        ? "image/avif,image/webp,image/apng,image/*,*/*;q=0.8"
+        : "text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8",
+      "accept-language": "en-US,en;q=0.9",
+    };
+    return request;
+  }
+
+  override async interceptResponse(
+    request: Request,
+    response: Response,
+    data: ArrayBuffer,
+  ): Promise<ArrayBuffer> {
+    await throwIfCloudflare(request, response, data, `${BASE_URL}/${LANG}/`);
+    return data;
+  }
+}
+
+type ToomicsImplementation = Extension &
+  SearchResultsProviding &
+  MangaProviding &
+  ChapterProviding &
+  CloudflareBypassRequestProviding &
+  DiscoverSectionProviding;
+
+export class ToomicsExtension implements ToomicsImplementation {
+  requestManager = new ToomicsInterceptor("main");
+  cookieStorageInterceptor = new CookieStorageInterceptor({
+    storage: "stateManager",
+  });
+  globalRateLimiter = new BasicRateLimiter("rateLimiter", {
+    numberOfRequests: 2,
+    bufferInterval: 1,
+    ignoreImages: true,
+  });
+
+  private adultReady = false;
+
+  async initialise(): Promise<void> {
+    this.requestManager.registerInterceptor();
+    this.cookieStorageInterceptor.registerInterceptor();
+    this.globalRateLimiter.registerInterceptor();
+  }
+
+  async getDiscoverSections(): Promise<DiscoverSection[]> {
+    return [
+      {
+        id: "popular",
+        title: "Popular",
+        type: DiscoverSectionType.featured,
+      },
+      {
+        id: "latest",
+        title: "New Comics",
+        type: DiscoverSectionType.simpleCarousel,
+      },
+    ];
+  }
+
+  async getDiscoverSectionItems(
+    section: DiscoverSection,
+    _metadata: Metadata | undefined,
+  ): Promise<PagedResults<DiscoverSectionItem>> {
+    const path = section.id === "latest" ? "new_comics" : "ranking";
+    const html = await this.fetchHtml(`${BASE_URL}/${LANG}/webtoon/${path}`);
+    const itemType = section.id === "latest" ? "simpleCarouselItem" : "featuredCarouselItem";
+    const items: DiscoverSectionItem[] = parseListHtml(html).map((it) => ({
+      type: itemType,
+      mangaId: it.mangaId,
+      imageUrl: it.imageUrl,
+      title: it.title,
+      metadata: undefined,
+    }));
+    return { items, metadata: undefined };
+  }
+
+  async getSearchResults(
+    query: SearchQuery<Metadata>,
+    _metadata: Metadata | undefined,
+  ): Promise<PagedResults<SearchResultItem>> {
+    const titleQuery = (query.title || "").trim();
+    if (!titleQuery) return { items: [], metadata: undefined };
+
+    await this.ensureAdultDisplay();
+    const [response, data] = await Application.scheduleRequest({
+      url: `${BASE_URL}/${LANG}/webtoon/ajax_search`,
+      method: "POST",
+      headers: {
+        "content-type": "application/x-www-form-urlencoded; charset=UTF-8",
+        "x-requested-with": "XMLHttpRequest",
+        accept: "application/json, text/javascript, */*; q=0.01",
+      },
+      body: `toonData=${encodeURIComponent(titleQuery)}`,
+    });
+    const payload = parseJsonOrCloudflare<unknown>(response, data, `${BASE_URL}/${LANG}/`);
+    const items: SearchResultItem[] = parseSearchHtml(searchHtmlFromPayload(payload)).map((it) => ({
+      mangaId: it.mangaId,
+      imageUrl: it.imageUrl,
+      title: it.title,
+      subtitle: undefined,
+      metadata: undefined,
+    }));
+    return { items, metadata: undefined };
+  }
+
+  async getMangaDetails(mangaId: string): Promise<SourceManga> {
+    const url = this.mangaUrl(mangaId);
+    const html = await this.fetchHtml(url);
+    const { info } = parseSeriesHtml(html);
+
+    return {
+      mangaId,
+      mangaInfo: {
+        primaryTitle: info.title,
+        secondaryTitles: [],
+        thumbnailUrl: info.thumbnailUrl,
+        author: info.author,
+        artist: info.artist,
+        synopsis: info.synopsis,
+        contentRating: ContentRating.ADULT,
+        status: info.status,
+        contentType: "comic",
+        tagGroups:
+          info.tags.length > 0
+            ? [
+                {
+                  id: "genres",
+                  title: "Genres",
+                  tags: info.tags.map((tag) => ({
+                    id: tag.toLowerCase().replace(/\s+/g, "-"),
+                    title: tag,
+                  })),
+                },
+              ]
+            : [],
+        shareUrl: url,
+      },
+    };
+  }
+
+  async getChapters(sourceManga: SourceManga): Promise<Chapter[]> {
+    const html = await this.fetchHtml(this.mangaUrl(sourceManga.mangaId));
+    const { chapters } = parseSeriesHtml(html);
+    return chapters.map((chapter) => ({
+      chapterId: chapter.chapterId,
+      sourceManga,
+      title: chapter.title,
+      volume: 0,
+      chapNum: Number.isFinite(chapter.chapNum) ? chapter.chapNum : -1,
+      publishDate: parseEnglishDate(chapter.dateText),
+      langCode: "🇬🇧",
+    }));
+  }
+
+  async getChapterDetails(chapter: Chapter): Promise<ChapterDetails> {
+    const url = this.chapterUrl(chapter.chapterId);
+    let html = await this.fetchHtml(url);
+    let parsed = parsePageHtml(html);
+
+    if (parsed.needsAgeConfirm) {
+      await this.confirmAdultDisplay();
+      html = await this.fetchHtml(url);
+      parsed = parsePageHtml(html);
+    }
+
+    if (parsed.needsAgeConfirm) {
+      throw new Error(
+        "Toomics asked for a confirmation before this chapter can open. Use the cloud button in Discover, finish the check, then try again.",
+      );
+    }
+
+    if (parsed.pages.length === 0) {
+      throw new Error(
+        "No free pages in this chapter. Toomics coin-locked episodes are not opened by this source.",
+      );
+    }
+
+    this.requestManager.imageReferer = parsed.viewerUrl || url;
+    return {
+      id: chapter.chapterId,
+      mangaId: chapter.sourceManga.mangaId,
+      pages: parsed.pages.map((page) => absoluteUrl(page)),
+    };
+  }
+
+  getMangaShareUrl(mangaId: string): string {
+    return this.mangaUrl(mangaId);
+  }
+
+  async cloudflareBypassCompleted(
+    _request: Request,
+    cookies: Cookie[],
+    _localStorage: Record<string, string>,
+  ): Promise<void> {
+    for (const cookie of this.cookieStorageInterceptor.cookies) {
+      this.cookieStorageInterceptor.deleteCookie(cookie);
+    }
+    for (const cookie of cookies) {
+      if (cookie.expires && cookie.expires.getTime() <= Date.now()) continue;
+      this.cookieStorageInterceptor.setCookie(cookie);
+    }
+    this.adultReady = false;
+  }
+
+  private async ensureAdultDisplay(): Promise<void> {
+    if (this.adultReady) return;
+    await this.confirmAdultDisplay();
+  }
+
+  /**
+   * Same request the site sends from its confirmation prompt.
+   * It stores that display choice. It does not open coin episodes.
+   */
+  private async confirmAdultDisplay(): Promise<void> {
+    await this.fetchHtml(
+      `${BASE_URL}/${LANG}/index/set_display/?display=A&return=%2F${LANG}`,
+      true,
+    );
+    this.adultReady = true;
+  }
+
+  private mangaUrl(mangaId: string): string {
+    const path = mangaId.replace(/^\/+/, "");
+    if (path.startsWith("http")) return path;
+    return `${BASE_URL}/${path}`;
+  }
+
+  private chapterUrl(chapterId: string): string {
+    if (chapterId.startsWith("http")) return chapterId;
+    return `${BASE_URL}${chapterId.startsWith("/") ? "" : "/"}${chapterId}`;
+  }
+
+  private async fetchHtml(url: string, skipAdult = false): Promise<string> {
+    if (!skipAdult) await this.ensureAdultDisplay();
+    const [response, data] = await Application.scheduleRequest({ url, method: "GET" });
+    if (response.status === 404) throw new Error("Content not found");
+    return Application.arrayBufferToUTF8String(data);
+  }
+}
+
+export const Toomics = new ToomicsExtension();
