@@ -30,7 +30,6 @@ import { isCloudflareChallenge, parseJsonOrCloudflare } from "../common/cloudfla
 import {
   TOOMICS_BASE,
   TOOMICS_LANG,
-  TOOMICS_USER_AGENT,
   absoluteUrl,
   parseEnglishDate,
   parseListHtml,
@@ -43,18 +42,16 @@ import {
 const BASE_URL = TOOMICS_BASE;
 const LANG = TOOMICS_LANG;
 
-function browserCheck(url: string): CloudflareError {
+async function browserCheck(url: string): Promise<CloudflareError> {
   return new CloudflareError(
     {
       url,
       method: "GET",
       headers: {
-        referer: `${BASE_URL}/${LANG}/`,
-        origin: BASE_URL,
-        "user-agent": TOOMICS_USER_AGENT,
+        "user-agent": await Application.getDefaultUserAgent(),
       },
     },
-    "Toomics needs a browser check. Tap the bar at the top, finish the check, then come back.",
+    "Toomics needs a browser check. Tap the request, finish the page, then come back.",
   );
 }
 
@@ -67,7 +64,7 @@ class ToomicsInterceptor extends PaperbackInterceptor {
       ...request.headers,
       referer: imageRequest ? this.imageReferer : `${BASE_URL}/${LANG}/`,
       origin: BASE_URL,
-      "user-agent": TOOMICS_USER_AGENT,
+      "user-agent": await Application.getDefaultUserAgent(),
       accept: imageRequest
         ? "image/avif,image/webp,image/apng,image/*,*/*;q=0.8"
         : "text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8",
@@ -81,7 +78,7 @@ class ToomicsInterceptor extends PaperbackInterceptor {
     response: Response,
     data: ArrayBuffer,
   ): Promise<ArrayBuffer> {
-    if (isCloudflareChallenge(response, data)) throw browserCheck(request.url);
+    if (isCloudflareChallenge(response, data)) throw await browserCheck(request.url);
     return data;
   }
 }
@@ -135,7 +132,7 @@ export class ToomicsExtension implements ToomicsImplementation {
     const pageUrl = `${BASE_URL}/${LANG}/webtoon/${path}`;
     const html = await this.fetchHtml(pageUrl);
     const parsedItems = parseListHtml(html);
-    if (parsedItems.length === 0) throw browserCheck(pageUrl);
+    if (parsedItems.length === 0) throw await browserCheck(pageUrl);
     const itemType = section.id === "latest" ? "simpleCarouselItem" : "featuredCarouselItem";
     const items: DiscoverSectionItem[] = parsedItems.map((it) => ({
       type: itemType,
