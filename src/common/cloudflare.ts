@@ -2,7 +2,7 @@ import { CloudflareError, type Request, type Response } from "@paperback/types";
 
 const IMAGE_OR_MEDIA = /^(image|video|audio|font|application\/octet-stream)\b/i;
 const CF_HTML_RE =
-  /cdn-cgi\/challenge-platform|cf-browser-verification|cf-challenge|just a moment|attention required!\s*\|\s*cloudflare|enable javascript and cookies to continue|cf-error-details/i;
+  /cdn-cgi\/challenge|cf-browser-verification|cf-challenge|cf-turnstile|challenges\.cloudflare|turnstile|just a moment|attention required|enable javascript and cookies|cf-error-details|verify you are human|security verification|_cf_chl|cf_chl_/i;
 
 function headerValue(headers: Record<string, string> | undefined, name: string): string {
   if (!headers) return "";
@@ -13,7 +13,7 @@ function headerValue(headers: Record<string, string> | undefined, name: string):
   return "";
 }
 
-function decodePrefix(data: ArrayBuffer, maxBytes = 8192): string {
+function decodePrefix(data: ArrayBuffer, maxBytes = 65536): string {
   const slice = data.byteLength > maxBytes ? data.slice(0, maxBytes) : data;
   return new TextDecoder("utf-8", { fatal: false }).decode(slice);
 }

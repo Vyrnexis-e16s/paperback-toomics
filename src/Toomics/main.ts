@@ -56,7 +56,7 @@ async function browserCheck(): Promise<CloudflareError> {
         "user-agent": await Application.getDefaultUserAgent(),
       },
     },
-    "Tap Yes on global.toomics.com/en if it asks, then tap Done.",
+    "Open global.toomics.com/en, tap Yes if it asks, then tap Done.",
   );
 }
 
@@ -83,7 +83,13 @@ class ToomicsInterceptor extends PaperbackInterceptor {
     response: Response,
     data: ArrayBuffer,
   ): Promise<ArrayBuffer> {
-    if (isCloudflareChallenge(response, data)) throw await browserCheck();
+    if (
+      isCloudflareChallenge(response, data) ||
+      response.status === 403 ||
+      response.status === 503
+    ) {
+      throw await browserCheck();
+    }
     return data;
   }
 }
@@ -307,9 +313,8 @@ export class ToomicsExtension implements ToomicsImplementation {
       items = await this.titlesFromSearch("a");
     }
 
-    if (items.length === 0) {
-      if (isCloudflareHtml(html) || html.length < 1500) throw await browserCheck();
-      throw new Error("Toomics returned no titles. Pull to refresh.");
+    if (items.length === 0 || isCloudflareHtml(html)) {
+      throw await browserCheck();
     }
     return items;
   }
