@@ -132,14 +132,7 @@ export class ToomicsExtension implements ToomicsImplementation {
     _metadata: Metadata | undefined,
   ): Promise<PagedResults<DiscoverSectionItem>> {
     const path = section.id === "latest" ? "new_comics" : "ranking";
-    const pageUrl = `${HOME_URL}/webtoon/${path}`;
-    let html = await this.fetchHtml(pageUrl);
-    let parsedItems = parseListHtml(html);
-    if (parsedItems.length === 0) {
-      html = await this.fetchHtml(HOME_URL);
-      parsedItems = parseListHtml(html);
-    }
-    if (parsedItems.length === 0) throw await browserCheck();
+    const parsedItems = await this.loadCatalog(`${HOME_URL}/webtoon/${path}`);
     const itemType = section.id === "latest" ? "simpleCarouselItem" : "featuredCarouselItem";
     const items: DiscoverSectionItem[] = parsedItems.map((it) => ({
       type: itemType,
@@ -268,14 +261,37 @@ export class ToomicsExtension implements ToomicsImplementation {
     cookies: Cookie[],
     _localStorage: Record<string, string>,
   ): Promise<void> {
-    for (const cookie of this.cookieStorageInterceptor.cookies) {
-      this.cookieStorageInterceptor.deleteCookie(cookie);
-    }
+    const kept = new Date(Date.now() + 1000 * 60 * 60 * 24 * 30);
     for (const cookie of cookies) {
+      if (!cookie?.name) continue;
       if (cookie.expires && cookie.expires.getTime() <= Date.now()) continue;
-      this.cookieStorageInterceptor.setCookie(cookie);
+      this.cookieStorageInterceptor.setCookie({
+        name: cookie.name,
+        value: cookie.value ?? "",
+        domain: cookie.domain || "global.toomics.com",
+        path: cookie.path || "/",
+        expires: cookie.expires ?? kept,
+      });
     }
     this.adultReady = false;
+  }
+
+  private async loadCatalog(url: string) {
+    await this.confirmAdultDisplay();
+    let html = await this.fetchHtml(url);
+    if (html.includes("section_age_verif")) {
+      this.adultReady = false;
+      await this.confirmAdultDisplay();
+      html = await this.fetchHtml(url);
+    }
+    let items = parseListHtml(html);
+    if (items.length === 0 && url !== HOME_URL) {
+      items = parseListHtml(await this.fetchHtml(HOME_URL));
+    }
+    if (items.length === 0) {
+      throw new Error("Toomics returned no titles. Pull to refresh.");
+    }
+    return items;
   }
 
   private async confirmAdultDisplay(): Promise<void> {
