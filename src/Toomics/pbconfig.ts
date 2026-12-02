@@ -4,9 +4,8 @@ import { ContentRating, ExtensionInfo, SourceIntents } from "@paperback/types";
 
 export default {
   name: "Toomics",
-  description:
-    "Reads free chapters from global.toomics.com. Episodes that require coins stay on the site.",
-  version: "1.0.0",
+  description: "English catalog from global.toomics.com.",
+  version: "1.0.1",
   icon: "icon.png",
   language: "en",
   contentRating: ContentRating.ADULT,
@@ -16,8 +15,6 @@ export default {
     SourceIntents.CHAPTER_PROVIDING,
     SourceIntents.CLOUDFLARE_BYPASS_PROVIDING,
   ],
-  badges: [
-    { label: "Free chapters", textColor: "#FFFFFF", backgroundColor: "#1B5E20" },
-  ],
+  badges: [],
   developers: [{ name: "Vyrnexis-e16s" }],
 } satisfies ExtensionInfo;

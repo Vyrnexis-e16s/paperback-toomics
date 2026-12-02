@@ -230,23 +230,44 @@ function parseList($: CheerioAPI): ToomicsTitle[] {
   const items: ToomicsTitle[] = [];
   const seen = new Set<string>();
 
-  $("li > div.visual a:has(img)").each((_, element) => {
-    const el = $(element);
-    const title = ownText(el.find("h4[class$='title']").first());
-    if (!title) return;
-    const mangaId = listingPath(el.attr("href") || "");
-    if (!mangaId || seen.has(mangaId)) return;
-    const img = el.find("img").first();
-    seen.add(mangaId);
-    items.push({
-      mangaId,
-      title,
-      imageUrl: absoluteUrl(img.attr("data-original") || img.attr("src") || ""),
+    $("li > div.visual a:has(img)").each((_, element) => {
+      const el = $(element);
+      const title = ownText(el.find("h4[class$='title']").first());
+      if (!title) return;
+      const mangaId = listingPath(el.attr("href") || "");
+      if (!mangaId || seen.has(mangaId)) return;
+      const img = el.find("img").first();
+      seen.add(mangaId);
+      items.push({
+        mangaId,
+        title,
+        imageUrl: absoluteUrl(img.attr("data-original") || img.attr("src") || ""),
+      });
     });
-  });
 
-  return items;
-}
+    if (items.length === 0) {
+      $("a[href*='/webtoon/episode/toon/']").each((_, element) => {
+        const el = $(element);
+        const img = el.find("img").first();
+        if (img.length === 0) return;
+        const title =
+          ownText(el.find("h4").first()) ||
+          (img.attr("alt") || "").trim() ||
+          ownText(el);
+        if (!title) return;
+        const mangaId = listingPath(el.attr("href") || "");
+        if (!mangaId || seen.has(mangaId) || !mangaId.includes("/toon/")) return;
+        seen.add(mangaId);
+        items.push({
+          mangaId,
+          title,
+          imageUrl: absoluteUrl(img.attr("data-original") || img.attr("src") || ""),
+        });
+      });
+    }
+
+    return items;
+  }
 
 function parseFreeChapters($: CheerioAPI): ToomicsChapterItem[] {
   const chapters: ToomicsChapterItem[] = [];

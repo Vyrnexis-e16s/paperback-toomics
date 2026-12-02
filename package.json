@@ -1,8 +1,8 @@
 {
   "name": "Toomics",
   "repositoryName": "Toomics",
-  "repositoryDescription": "Paperback source for free chapters on global.toomics.com.",
-  "description": "Paperback source for free chapters on global.toomics.com.",
+  "repositoryDescription": "Paperback source for the English catalog on global.toomics.com.",
+  "description": "Paperback source for the English catalog on global.toomics.com.",
   "private": true,
   "type": "module",
   "license": "GPL-3.0-or-later",

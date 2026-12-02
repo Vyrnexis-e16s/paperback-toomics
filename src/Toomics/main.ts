@@ -6,6 +6,7 @@ import {
   ChapterDetails,
   ChapterProviding,
   CloudflareBypassRequestProviding,
+  CloudflareError,
   ContentRating,
   Cookie,
   CookieStorageInterceptor,
@@ -25,7 +26,7 @@ import {
   SearchResultsProviding,
   SourceManga,
 } from "@paperback/types";
-import { parseJsonOrCloudflare, throwIfCloudflare } from "../common/cloudflare";
+import { isCloudflareChallenge, parseJsonOrCloudflare } from "../common/cloudflare";
 import {
   TOOMICS_BASE,
   TOOMICS_LANG,
@@ -41,6 +42,21 @@ import {
 
 const BASE_URL = TOOMICS_BASE;
 const LANG = TOOMICS_LANG;
+
+function browserCheck(url: string): CloudflareError {
+  return new CloudflareError(
+    {
+      url,
+      method: "GET",
+      headers: {
+        referer: `${BASE_URL}/${LANG}/`,
+        origin: BASE_URL,
+        "user-agent": TOOMICS_USER_AGENT,
+      },
+    },
+    "Toomics needs a browser check. Tap the bar at the top, finish the check, then come back.",
+  );
+}
 
 class ToomicsInterceptor extends PaperbackInterceptor {
   imageReferer = `${BASE_URL}/${LANG}/`;
@@ -65,7 +81,7 @@ class ToomicsInterceptor extends PaperbackInterceptor {
     response: Response,
     data: ArrayBuffer,
   ): Promise<ArrayBuffer> {
-    await throwIfCloudflare(request, response, data, `${BASE_URL}/${LANG}/`);
+    if (isCloudflareChallenge(response, data)) throw browserCheck(request.url);
     return data;
   }
 }
@@ -116,9 +132,12 @@ export class ToomicsExtension implements ToomicsImplementation {
     _metadata: Metadata | undefined,
   ): Promise<PagedResults<DiscoverSectionItem>> {
     const path = section.id === "latest" ? "new_comics" : "ranking";
-    const html = await this.fetchHtml(`${BASE_URL}/${LANG}/webtoon/${path}`);
+    const pageUrl = `${BASE_URL}/${LANG}/webtoon/${path}`;
+    const html = await this.fetchHtml(pageUrl);
+    const parsedItems = parseListHtml(html);
+    if (parsedItems.length === 0) throw browserCheck(pageUrl);
     const itemType = section.id === "latest" ? "simpleCarouselItem" : "featuredCarouselItem";
-    const items: DiscoverSectionItem[] = parseListHtml(html).map((it) => ({
+    const items: DiscoverSectionItem[] = parsedItems.map((it) => ({
       type: itemType,
       mangaId: it.mangaId,
       imageUrl: it.imageUrl,
@@ -135,7 +154,6 @@ export class ToomicsExtension implements ToomicsImplementation {
     const titleQuery = (query.title || "").trim();
     if (!titleQuery) return { items: [], metadata: undefined };
 
-    await this.ensureAdultDisplay();
     const [response, data] = await Application.scheduleRequest({
       url: `${BASE_URL}/${LANG}/webtoon/ajax_search`,
       method: "POST",
@@ -225,7 +243,7 @@ export class ToomicsExtension implements ToomicsImplementation {
 
     if (parsed.pages.length === 0) {
       throw new Error(
-        "No free pages in this chapter. Toomics coin-locked episodes are not opened by this source.",
+        "This chapter has no pages to read from the catalog.",
       );
     }
 
@@ -256,19 +274,10 @@ export class ToomicsExtension implements ToomicsImplementation {
     this.adultReady = false;
   }
 
-  private async ensureAdultDisplay(): Promise<void> {
-    if (this.adultReady) return;
-    await this.confirmAdultDisplay();
-  }
-
-  /**
-   * Same request the site sends from its confirmation prompt.
-   * It stores that display choice. It does not open coin episodes.
-   */
   private async confirmAdultDisplay(): Promise<void> {
+    if (this.adultReady) return;
     await this.fetchHtml(
       `${BASE_URL}/${LANG}/index/set_display/?display=A&return=%2F${LANG}`,
-      true,
     );
     this.adultReady = true;
   }
@@ -284,8 +293,7 @@ export class ToomicsExtension implements ToomicsImplementation {
     return `${BASE_URL}${chapterId.startsWith("/") ? "" : "/"}${chapterId}`;
   }
 
-  private async fetchHtml(url: string, skipAdult = false): Promise<string> {
-    if (!skipAdult) await this.ensureAdultDisplay();
+  private async fetchHtml(url: string): Promise<string> {
     const [response, data] = await Application.scheduleRequest({ url, method: "GET" });
     if (response.status === 404) throw new Error("Content not found");
     return Application.arrayBufferToUTF8String(data);

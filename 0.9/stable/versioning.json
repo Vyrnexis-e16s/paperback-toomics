@@ -1,18 +1,18 @@
 {
-  "buildTime": "2026-12-02T04:43:59.547Z",
+  "buildTime": "2026-12-02T06:15:53.704Z",
   "builtWith": {
     "toolchain": "1.0.0-alpha.92",
     "types": "1.0.0-alpha.92"
   },
   "repository": {
     "name": "Toomics",
-    "description": "Paperback source for free chapters on global.toomics.com."
+    "description": "Paperback source for the English catalog on global.toomics.com."
   },
   "sources": [
     {
       "name": "Toomics",
-      "description": "Reads free chapters from global.toomics.com. Episodes that require coins stay on the site.",
-      "version": "1.0.0",
+      "description": "English catalog from global.toomics.com.",
+      "version": "1.0.1",
       "icon": "icon.png",
       "language": "en",
       "contentRating": "ADULT",
@@ -22,13 +22,7 @@
         1,
         16
       ],
-      "badges": [
-        {
-          "label": "Free chapters",
-          "textColor": "#FFFFFF",
-          "backgroundColor": "#1B5E20"
-        }
-      ],
+      "badges": [],
       "developers": [
         {
           "name": "Vyrnexis-e16s"
