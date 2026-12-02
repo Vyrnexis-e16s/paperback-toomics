@@ -26,11 +26,10 @@ import {
   SearchResultsProviding,
   SourceManga,
 } from "@paperback/types";
-import { isCloudflareChallenge, parseJsonOrCloudflare } from "../common/cloudflare";
+import { isCloudflareChallenge, isCloudflareHtml, parseJsonOrCloudflare } from "../common/cloudflare";
 import {
   TOOMICS_BASE,
   TOOMICS_LANG,
-  TOOMICS_USER_AGENT,
   absoluteUrl,
   parseEnglishDate,
   parseListHtml,
@@ -44,6 +43,8 @@ const BASE_URL = TOOMICS_BASE;
 const LANG = TOOMICS_LANG;
 const HOME_URL = `${BASE_URL}/${LANG}`;
 
+const DISPLAY_URL = `${HOME_URL}/index/set_display/?display=A&return=%2F${LANG}%2Fwebtoon%2Franking`;
+
 async function browserCheck(): Promise<CloudflareError> {
   return new CloudflareError(
     {
@@ -52,10 +53,10 @@ async function browserCheck(): Promise<CloudflareError> {
       headers: {
         referer: `${BASE_URL}/`,
         origin: BASE_URL,
-        "user-agent": TOOMICS_USER_AGENT,
+        "user-agent": await Application.getDefaultUserAgent(),
       },
     },
-    "Finish the check on global.toomics.com/en, then tap Done.",
+    "Tap Yes on global.toomics.com/en if it asks, then tap Done.",
   );
 }
 
@@ -68,7 +69,7 @@ class ToomicsInterceptor extends PaperbackInterceptor {
       ...request.headers,
       referer: imageRequest ? this.imageReferer : `${BASE_URL}/${LANG}/`,
       origin: BASE_URL,
-      "user-agent": TOOMICS_USER_AGENT,
+      "user-agent": await Application.getDefaultUserAgent(),
       accept: imageRequest
         ? "image/avif,image/webp,image/apng,image/*,*/*;q=0.8"
         : "text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8",
@@ -278,28 +279,63 @@ export class ToomicsExtension implements ToomicsImplementation {
   }
 
   private async loadCatalog(url: string) {
-    await this.confirmAdultDisplay();
     let html = await this.fetchHtml(url);
-    if (html.includes("section_age_verif")) {
-      this.adultReady = false;
-      await this.confirmAdultDisplay();
-      html = await this.fetchHtml(url);
-    }
     let items = parseListHtml(html);
-    if (items.length === 0 && url !== HOME_URL) {
-      items = parseListHtml(await this.fetchHtml(HOME_URL));
+
+    if (items.length === 0 || this.isAgeWall(html)) {
+      const confirmed = await this.fetchHtml(DISPLAY_URL);
+      const confirmedItems = parseListHtml(confirmed);
+      if (confirmedItems.length > 0) {
+        html = confirmed;
+        items = confirmedItems;
+      } else if (this.isAgeWall(confirmed)) {
+        html = confirmed;
+        items = [];
+      }
     }
+
+    if (items.length === 0 && !this.isAgeWall(html) && url !== HOME_URL) {
+      html = await this.fetchHtml(HOME_URL);
+      items = parseListHtml(html);
+    }
+
+    if (items.length === 0 && this.isAgeWall(html)) {
+      throw await browserCheck();
+    }
+
     if (items.length === 0) {
+      items = await this.titlesFromSearch("a");
+    }
+
+    if (items.length === 0) {
+      if (isCloudflareHtml(html) || html.length < 1500) throw await browserCheck();
       throw new Error("Toomics returned no titles. Pull to refresh.");
     }
     return items;
   }
 
+  private isAgeWall(html: string): boolean {
+    return html.includes("section_age_verif") || html.includes("contents_age");
+  }
+
+  private async titlesFromSearch(term: string) {
+    const [response, data] = await Application.scheduleRequest({
+      url: `${BASE_URL}/${LANG}/webtoon/ajax_search`,
+      method: "POST",
+      headers: {
+        "content-type": "application/x-www-form-urlencoded; charset=UTF-8",
+        "x-requested-with": "XMLHttpRequest",
+        accept: "application/json, text/javascript, */*; q=0.01",
+      },
+      body: `toonData=${encodeURIComponent(term)}`,
+    });
+    const payload = parseJsonOrCloudflare<unknown>(response, data, HOME_URL);
+    return parseSearchHtml(searchHtmlFromPayload(payload));
+  }
+
   private async confirmAdultDisplay(): Promise<void> {
     if (this.adultReady) return;
-    await this.fetchHtml(
-      `${BASE_URL}/${LANG}/index/set_display/?display=A&return=%2F${LANG}`,
-    );
+    await this.fetchHtml(DISPLAY_URL);
     this.adultReady = true;
   }
 

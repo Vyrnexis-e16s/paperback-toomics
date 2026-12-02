@@ -65,7 +65,9 @@ export function searchHtmlFromPayload(data: unknown): string {
 }
 
 export function parseListHtml(html: string): ToomicsTitle[] {
-  return parseList(cheerio.load(html));
+  const fromDom = parseList(cheerio.load(html));
+  if (fromDom.length > 0) return fromDom;
+  return parseListRaw(html);
 }
 
 export function parseSearchHtml(html: string): ToomicsTitle[] {
@@ -250,7 +252,7 @@ function parseList($: CheerioAPI): ToomicsTitle[] {
         const el = $(element);
         const card = el.closest("li").length > 0 ? el.closest("li") : el;
         const img = el.find("img").first().length > 0 ? el.find("img").first() : card.find("img").first();
-        const title = cardTitle(el, card, img);
+        const title = cardTitle(el, card, img) || textOf(el.find("[class*='title'], [class*='tit']").first());
         if (!title) return;
         const mangaId = listingPath(el.attr("href") || "");
         if (!mangaId || seen.has(mangaId) || !mangaId.includes("/toon/")) return;
@@ -302,6 +304,59 @@ function hrefFromOnclick(onclick: string): string {
   if (single) return single[1];
   const double = onclick.match(/href="([^"]+)"/);
   return double?.[1] ?? "";
+}
+
+const SKIP_TITLES = new Set(["read more", "end", "up", "new", "all", "complete", "yes", "no"]);
+
+function parseListRaw(html: string): ToomicsTitle[] {
+  const items: ToomicsTitle[] = [];
+  const seen = new Set<string>();
+  const pattern = /href\s*=\s*["']([^"']*\/webtoon\/episode\/toon\/\d+[^"']*)["']/gi;
+  for (const match of html.matchAll(pattern)) {
+    const href = match[1] ?? "";
+    const mangaId = listingPath(href);
+    if (!mangaId || seen.has(mangaId) || !mangaId.includes("/toon/")) continue;
+    const at = match.index ?? 0;
+    const window = html.slice(Math.max(0, at - 200), at + 1400);
+    const title = titleFromWindow(window);
+    if (!title) continue;
+    seen.add(mangaId);
+    const image = window.match(
+      /(?:data-original|data-src|src)\s*=\s*["']([^"']+\.(?:jpe?g|png|webp)[^"']*)["']/i,
+    );
+    items.push({
+      mangaId,
+      title,
+      imageUrl: absoluteUrl(image?.[1] ?? ""),
+    });
+  }
+  return items;
+}
+
+function titleFromWindow(window: string): string {
+  const preferred = window.matchAll(
+    /class\s*=\s*["'][^"']*(?:title|tit)[^"']*["'][^>]*>\s*([^<]{2,80})/gi,
+  );
+  for (const hit of preferred) {
+    const text = cleanTitle(hit[1] ?? "");
+    if (text) return text;
+  }
+  const tags = window.matchAll(/<(?:h4|h3|h2|strong|p|span)\b[^>]*>\s*([^<]{2,80})/gi);
+  for (const hit of tags) {
+    const text = cleanTitle(hit[1] ?? "");
+    if (text) return text;
+  }
+  return "";
+}
+
+function cleanTitle(value: string): string {
+  const text = value.replace(/&amp;/g, "&").replace(/&#039;/g, "'").replace(/\s+/g, " ").trim();
+  if (text.length < 2 || SKIP_TITLES.has(text.toLowerCase())) return "";
+  return text;
+}
+
+function textOf(el: Cheerio<AnyNode>): string {
+  return cleanTitle(el.text());
 }
 
 function cardTitle(
