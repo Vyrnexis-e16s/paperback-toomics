@@ -6,6 +6,16 @@ It lists series, opens a title, and loads the chapters the site serves without c
 
 Paperback 0.9 (208 or 209) is required. The project builds with `@paperback/toolchain` 1.0.0-alpha.92.
 
+## Add it in Paperback
+
+On the phone or tablet, open Paperback and go to **Settings → Extensions → + → Source Repository**. Paste this link:
+
+```
+https://vyrnexis-e16s.github.io/paperback-toomics/0.9/stable/
+```
+
+Confirm, then install **Toomics**. Use that address, not the `github.com` page.
+
 ```bash
 npm ci
 npm run bundle
